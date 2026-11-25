@@ -1,7 +1,7 @@
 # Local model stack on GPU 0, started and stopped together:
 #   llama-swap   :9292  model router (local llama-server models + peers: Strata, nomic)
 #   gemma-4-e4b  :8091  Gemma 4 E4B (audio + vision), always on: LiteLLM chat-model, fast-local, ...
-#   nomic-embed  :8092  nomic-embed-text v1.5 embeddings, always on: LiteLLM embed-model (Mem0)
+#   nomic-embed  :8092  nomic-embed-text v2 MoE embeddings (multilingual), always on: LiteLLM embed-model (Mem0)
 #
 #   docker compose up -d        # start all three, or apply a change
 #   docker compose down         # stop all three
@@ -99,15 +99,16 @@ services:
     environment:
       - CUDA_VISIBLE_DEVICES=${NOMIC_GPU:-0}
     volumes:
-      - ${NOMIC_MODELS_DIR:-C:/Users/guill/.lmstudio/.internal/bundled-models/nomic-ai/nomic-embed-text-v1.5-GGUF}:/models:ro
-    # Settings match LM Studio's (2048 context per request, mean pooling, no rope
-    # scaling) so the vectors match those already in Mem0's Qdrant collection.
-    # Changing the model or these settings means re-embedding that collection.
+      - ${NOMIC_MODELS_DIR:-C:/Users/guill/models/nomic-embed-text-v2-moe-GGUF}:/models:ro
+    # nomic-embed-text v2 MoE (multilingual: French questions find English memories), Q8_0 from
+    # nomic-ai/nomic-embed-text-v2-moe-GGUF (sha256 06e7a7e5...3cff). Trained for 512 tokens per input.
+    # Mem0's Qdrant collection mem0_litellm_v2 holds vectors of this model: changing the model or these
+    # settings means re-embedding it. v1.5 (collection mem0_litellm): docker-compose.yml.bak-before-nomic-v2-20261125
     command:
       - -m
-      - /models/nomic-embed-text-v1.5.Q4_K_M.gguf
+      - /models/nomic-embed-text-v2-moe.Q8_0.gguf
       - --alias
-      - text-embedding-nomic-embed-text-v1.5      # model name LiteLLM asks for (LM Studio's ID)
+      - nomic-embed-text-v2-moe                   # model name LiteLLM asks for
       - --host
       - 0.0.0.0
       - --port
@@ -118,13 +119,13 @@ services:
       - -ngl
       - "99"
       - -c
-      - "4096"                                    # 2 slots x 2048 tokens
+      - "1024"                                    # 2 slots x 512 tokens (the model's trained length)
       - -np
       - "2"
       - -b
-      - "2048"
+      - "1024"
       - -ub
-      - "2048"
+      - "1024"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8092/health"]
       interval: 30s
