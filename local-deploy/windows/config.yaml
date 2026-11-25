@@ -1,0 +1,26 @@
+# Native Windows llama-swap: starts and stops Strata on demand.
+# Listens on 127.0.0.1:9393. The Docker llama-swap (localhost:9292) forwards
+# Strata requests here through host.docker.internal:9393.
+
+healthCheckTimeout: 900          # Strata loads a large MoE + expert cache: give it time
+logLevel: info
+logToStdout: "proxy"
+
+models:
+  qwen3.8-flash-next-iq3_s:
+    name: "Qwen3.8-Flash-Next IQ3_S (Strata)"
+    # Same server + launch config the Strata app uses (preset "1x5060Ti", GPU 1),
+    # but on llama-swap's port. Paths in Strata are resolved from its own files,
+    # so only PYTHONPATH is needed to find the "serve" package.
+    cmd: >
+      D:/Github/inferenceEngine/Strata/terminal/.venv/Scripts/python.exe
+      -m serve.server
+      --engine strata
+      --config C:/Users/guill/AppData/Local/Strata/launch/l1x5060ti.json
+      --host 127.0.0.1
+      --port ${PORT}
+    env:
+      - "PYTHONPATH=D:/Github/inferenceEngine/Strata/terminal"
+      - "PYTHONUNBUFFERED=1"
+    checkEndpoint: /health       # Strata answers /health only once the model is loaded
+    ttl: 1800                    # unload after 30 min idle
