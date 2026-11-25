@@ -1,0 +1,91 @@
+# llama-swap config for Docker Desktop (image: unified-cuda13)
+# Models come from the LM Studio folder, mounted read-only at /models.
+# All upstreams use only GPU 0 (CUDA_VISIBLE_DEVICES=0 in docker-compose.yml);
+# GPU 1 is used by Strata.
+
+healthCheckTimeout: 300
+logLevel: info
+logToStdout: "proxy"
+
+macros:
+  server: >
+    llama-server --host 127.0.0.1 --port ${PORT}
+    -ngl 99 -fa on --jinja
+
+models:
+  qwen3.5-9b:
+    cmd: |
+      ${server}
+      -m /models/lmstudio-community/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf
+      -c 32768
+    ttl: 600
+    unlisted: true            # hidden from the UI and /v1/models, still callable
+
+  gemma-4-12b:
+    cmd: |
+      ${server}
+      -m /models/lmstudio-community/gemma-4-12B-it-QAT-GGUF/gemma-4-12B-it-QAT-Q4_0.gguf
+      -c 16384
+    ttl: 600
+    unlisted: true            # hidden from the UI and /v1/models, still callable
+
+  qwen2.5-coder-14b:
+    cmd: |
+      ${server}
+      -m /models/lmstudio-community/Qwen2.5-Coder-14B-Instruct-GGUF/Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf
+      -c 8192 -ctk q8_0 -ctv q8_0
+    ttl: 600
+    unlisted: true            # hidden from the UI and /v1/models, still callable
+
+  # Embeddings: LM Studio's bundled nomic-embed-text v1.5 (768 dimensions),
+  # mounted read-only at /bundled. Small (~80 MB), stays loaded on GPU 0.
+  # Settings match LM Studio's (2048 context, no rope scaling) so the vectors
+  # match the ones already stored in Mem0's Qdrant collection (cosine >= 0.9996).
+  nomic-embed-text-v1.5:
+    name: "nomic-embed-text v1.5 (embeddings)"
+    cmd: |
+      llama-server --host 127.0.0.1 --port ${PORT}
+      -m /bundled/nomic-ai/nomic-embed-text-v1.5-GGUF/nomic-embed-text-v1.5.Q4_K_M.gguf
+      --embedding --pooling mean
+      -ngl 99 -c 2048 -b 2048 -ub 2048
+      --device CUDA0
+    # Always GPU 0, even if the container-wide CUDA_VISIBLE_DEVICES changes.
+    env:
+      - "CUDA_VISIBLE_DEVICES=0"
+    aliases:
+      - text-embedding-nomic-embed-text-v1.5   # LM Studio's model ID
+
+# Load the embedding model as soon as llama-swap starts (and after reloads),
+# so the first Mem0 request never waits.
+hooks:
+  on_startup:
+    preload:
+      - nomic-embed-text-v1.5
+
+routing:
+  router:
+    use: group
+    settings:
+      groups:
+        # Chat models replace each other, but leave the embedding model alone.
+        chat:
+          swap: true
+          exclusive: false
+          members: [qwen3.5-9b, gemma-4-12b, qwen2.5-coder-14b]
+        # The embedding model is never unloaded by chat models.
+        embeddings:
+          persistent: true
+          swap: false
+          exclusive: false
+          members: [nomic-embed-text-v1.5]
+
+peers:
+  # Strata (Qwen3.8-Flash-Next IQ3_S) on GPU 1. Strata is a Windows program,
+  # so a native Windows llama-swap (windows/config.yaml, 127.0.0.1:9393)
+  # starts it on the first request and stops it after its ttl.
+  strata:
+    proxy: http://host.docker.internal:9393
+    models:
+      - qwen3.8-flash-next-iq3_s
+    timeouts:
+      responseHeader: 1200       # covers a cold Strata load + long prefill

@@ -1,0 +1,19 @@
+[INFO] using nvidia-smi for GPU monitoring
+[INFO] watching configuration for changes (poll-based, 2s interval)
+[INFO] llama-swap listening on http://127.0.0.1:9393
+[INFO] <qwen3.8-flash-next-iq3_s> Health check passed on http://localhost:5800/health
+[INFO] <qwen3.8-flash-next-iq3_s> recovered from upstream disconnection during streaming
+[WARN] metrics: no valid JSON data found in stream, path=/v1/chat/completions, recording minimal metrics
+[INFO] <qwen3.8-flash-next-iq3_s> recovered from upstream disconnection during streaming
+[WARN] metrics: no valid JSON data found in stream, path=/v1/chat/completions, recording minimal metrics
+[INFO] <qwen3.8-flash-next-iq3_s> recovered from upstream disconnection during streaming
+[WARN] metrics: no valid JSON data found in stream, path=/v1/chat/completions, recording minimal metrics
+[INFO] <qwen3.8-flash-next-iq3_s> Health check passed on http://localhost:5800/health
+[INFO] <qwen3.8-flash-next-iq3_s> Health check passed on http://localhost:5800/health
+[INFO] using nvidia-smi for GPU monitoring
+[INFO] watching configuration for changes (poll-based, 2s interval)
+[INFO] llama-swap listening on http://127.0.0.1:9393
+[INFO] <qwen3.8-flash-next-iq3_s> Health check passed on http://localhost:5800/health
+[ERROR] GPU monitoring stopped - restarting in 5s
+[INFO] received signal terminated, shutting down
+[INFO] shutdown complete

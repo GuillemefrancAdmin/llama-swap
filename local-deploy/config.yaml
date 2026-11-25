@@ -1,0 +1,57 @@
+# llama-swap config for Docker Desktop (image: unified-cuda13)
+# Models come from the LM Studio folder, mounted read-only at /models.
+# All upstreams use only GPU 0 (CUDA_VISIBLE_DEVICES=0 in docker-compose.yml);
+# GPU 1 is used by Strata.
+
+healthCheckTimeout: 300
+logLevel: info
+logToStdout: "proxy"
+
+macros:
+  server: >
+    llama-server --host 127.0.0.1 --port ${PORT}
+    -ngl 99 -fa on --jinja
+
+models:
+  qwen3.5-9b:
+    cmd: |
+      ${server}
+      -m /models/lmstudio-community/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf
+      -c 32768
+    ttl: 600
+    unlisted: true            # hidden from the UI and /v1/models, still callable
+
+  gemma-4-12b:
+    cmd: |
+      ${server}
+      -m /models/lmstudio-community/gemma-4-12B-it-QAT-GGUF/gemma-4-12B-it-QAT-Q4_0.gguf
+      -c 16384
+    ttl: 600
+    unlisted: true            # hidden from the UI and /v1/models, still callable
+
+  qwen2.5-coder-14b:
+    cmd: |
+      ${server}
+      -m /models/lmstudio-community/Qwen2.5-Coder-14B-Instruct-GGUF/Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf
+      -c 8192 -ctk q8_0 -ctv q8_0
+    ttl: 600
+    unlisted: true            # hidden from the UI and /v1/models, still callable
+
+peers:
+  # Strata (Qwen3.8-Flash-Next IQ3_S) on GPU 1. Strata is a Windows program,
+  # so a native Windows llama-swap (windows/config.yaml, 127.0.0.1:9393)
+  # starts it on the first request and stops it after its ttl.
+  strata:
+    proxy: http://host.docker.internal:9393
+    models:
+      - qwen3.8-flash-next-iq3_s
+    timeouts:
+      responseHeader: 1200       # covers a cold Strata load + long prefill
+
+  # nomic-embed-text v1.5 embeddings: its own always-on container, like
+  # gemma-4-e4b, in this compose project (service nomic-embed,
+  # port 8092, GPU 0). llama-swap only forwards to it.
+  nomic:
+    proxy: http://nomic-embed:8092         # same compose network
+    models:
+      - nomic-embed-text-v1.5
