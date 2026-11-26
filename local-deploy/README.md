@@ -8,7 +8,7 @@ upstream.
 | Part | Files | Runs as |
 |---|---|---|
 | Docker stack (GPU 0): `llama-swap` :9292, `gemma-4-e4b` :8091, `nomic-embed` :8092 | `docker-compose.yml`, `.env`, `config.yaml` | Compose project `llama-swap` in Docker Desktop |
-| Windows llama-swap that starts/stops Strata (GPU 1) | `windows\llama-swap.exe` (v275), `windows\config.yaml`, `windows\start-llama-swap.ps1` | Task Scheduler task "llama-swap (Strata)", 127.0.0.1:9393 |
+| Windows llama-swap that starts/stops Strata, or DeepSeek-V4.1-Flash / GLM-5.3-Flash via Project Maya (`project-maya\maya-ds4-1gpu.json`, `maya-glm-1gpu.json`), one at a time (GPU 1) | `windows\llama-swap.exe` (v275), `windows\config.yaml`, `windows\start-llama-swap.ps1` | Task Scheduler task "llama-swap (Strata)", 127.0.0.1:9393 |
 
 ## Redeploy
 

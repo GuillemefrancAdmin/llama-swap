@@ -43,8 +43,12 @@ peers:
   # starts it on the first request and stops it after its ttl.
   strata:
     proxy: http://host.docker.internal:9393
+    # DeepSeek-V4.1-Flash and GLM-5.3-Flash (Project Maya) also on GPU 1,
+    # started by the same Windows llama-swap: one of them runs at a time.
     models:
       - qwen3.8-flash-next-iq3_s
+      - deepseek-v4.1-flash-maya
+      - glm-5.3-flash-maya
     timeouts:
       responseHeader: 1200       # covers a cold Strata load + long prefill
 

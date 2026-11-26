@@ -23,4 +23,38 @@ models:
       - "PYTHONPATH=D:/Github/inferenceEngine/Strata/terminal"
       - "PYTHONUNBUFFERED=1"
     checkEndpoint: /health       # Strata answers /health only once the model is loaded
+    ttl: 0                       # never unload on idle: only a request for another model stops it
+
+  deepseek-v4.1-flash-maya:
+    name: "DeepSeek-V4.1-Flash-1017 Maya-S (Project Maya, GPU 1)"
+    # Project Maya's server with a one-GPU config (GPU 1, --tp 1, 120K context,
+    # no API key: reachable on 127.0.0.1 only). Both models use GPU 1, and this
+    # llama-swap runs one model at a time, so a request for one stops the other.
+    cmd: >
+      D:/Github/inferenceEngine/project-maya/.venv/Scripts/python.exe
+      D:/Github/inferenceEngine/project-maya/serve/server.py
+      --engine strata
+      --config D:/Github/inferenceEngine/project-maya/maya-ds4-1gpu.json
+      --host 127.0.0.1
+      --port ${PORT}
+    env:
+      - "PYTHONUNBUFFERED=1"
+    checkEndpoint: /health       # Maya listens only once the engine is loaded (a few minutes)
     ttl: 1800                    # unload after 30 min idle
+
+  glm-5.3-flash-maya:
+    name: "GLM-5.3-Flash Maya-S24 (Project Maya, GPU 1)"
+    # Project Maya's server with a one-GPU config (GPU 1, 120K context, no API
+    # key: reachable on 127.0.0.1 only). Measured 2026-11-25: ~8.5 tok/s,
+    # prompts ~330 tok/s, loads in under a minute. GPU 1 again: one at a time.
+    cmd: >
+      D:/Github/inferenceEngine/project-maya/.venv/Scripts/python.exe
+      D:/Github/inferenceEngine/project-maya/serve/server.py
+      --engine strata
+      --config D:/Github/inferenceEngine/project-maya/maya-glm-1gpu.json
+      --host 127.0.0.1
+      --port ${PORT}
+    env:
+      - "PYTHONUNBUFFERED=1"
+    checkEndpoint: /health
+    ttl: 1800
