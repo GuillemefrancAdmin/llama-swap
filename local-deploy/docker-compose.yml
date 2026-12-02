@@ -1,16 +1,27 @@
-# Local model stack on GPU 0, started and stopped together:
-#   llama-swap   :9292  model router (local llama-server models + peers: Strata, nomic)
+# Local model stack, started and stopped together:
+#   llama-swap   :9292  model router (local llama-server models + peers: Strata, nomic, Qwen3.5)
 #   gemma-4-e4b  :8091  Gemma 4 E4B (audio + vision), always on: LiteLLM chat-model, fast-local, ...
-#   nomic-embed  :8092  nomic-embed-text v2 MoE embeddings (multilingual), always on: LiteLLM embed-model (Mem0)
+#   nomic-embed  :8092  nomic-embed-text v2 MoE embeddings (CPU), always on: LiteLLM embed-model (Mem0)
+#   qwen35-9b    :8094  Qwen3.5-9B, always on via llama-swap peer
 #
-#   docker compose up -d        # start all three, or apply a change
-#   docker compose down         # stop all three
+#   docker compose up -d        # start all four, or apply a change
+#   docker compose down         # stop all four
 #   docker compose logs -f gemma-4-e4b
 #
 # Settings that differ per machine live in .env (see .env.example).
 # Strata (GPU 1) is not here: it is a Windows program, started on demand by the
 # native llama-swap in windows/ (127.0.0.1:9393).
+#
+# Ports are published on loopback only (127.0.0.1 + ::1), so nothing here is
+# reachable from the LAN. The other stacks do not need the published ports: all
+# four join the external network inference-net (create it once with
+# "docker network create inference-net") and are reached by container name --
+# gemma-4-e4b:8091, nomic-embed:8092, qwen35-9b:8094, llama-swap:8080.
 name: llama-swap
+
+networks:
+  inference-net:
+    external: true
 
 x-gpu0: &gpu0
   deploy:
@@ -27,8 +38,12 @@ services:
     image: ghcr.io/mostlygeek/llama-swap:unified-cuda13
     container_name: llama-swap
     restart: unless-stopped
+    networks: [inference-net]
     ports:
-      - "9292:8080"                    # host 8080 is already in use
+      # Loopback only: LiteLLM arrives as llama-swap:8080 over inference-net, and
+      # the Windows llama-swap fallback is 127.0.0.1:9292. Host 8080 is taken.
+      - "127.0.0.1:9292:8080"
+      - "[::1]:9292:8080"             # on Windows "localhost" tries ::1 first
     volumes:
       - ${LLAMA_SWAP_MODELS_DIR:-C:/AImodel/LmStudio/Models}:/models:ro
       - ./config.yaml:/etc/llama-swap/config/config.yaml:ro
@@ -38,15 +53,65 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"   # reaches the Windows llama-swap (Strata)
     depends_on:
-      - nomic-embed
+      gemma-4-e4b:
+        condition: service_healthy
+      nomic-embed:
+        condition: service_healthy
+      qwen35-9b:
+        condition: service_healthy
+
+  qwen35-9b:
+    <<: *gpu0
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    container_name: qwen35-9b
+    restart: unless-stopped
+    networks: [inference-net]
+    ports:
+      - "127.0.0.1:8094:8094"
+      - "[::1]:8094:8094"
+    environment:
+      CUDA_VISIBLE_DEVICES: "0"
+    volumes:
+      - "${LLAMA_SWAP_MODELS_DIR:-C:/AImodel/LmStudio/Models}/lmstudio-community/Qwen3.5-9B-GGUF:/models:ro"
+    command:
+      - -m
+      - /models/Qwen3.5-9B-Q4_K_M.gguf
+      - --alias
+      - qwen3.5-9b
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8094"
+      - -ngl
+      - "99"
+      - -fa
+      - "on"
+      - --jinja
+      - -c
+      - "16384"
+      - -ctk
+      - q4_0
+      - -ctv
+      - q4_0
+      - --reasoning
+      - "off"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8094/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
 
   gemma-4-e4b:
     <<: *gpu0
     image: ghcr.io/ggml-org/llama.cpp:server-cuda
     container_name: gemma-4-e4b
     restart: unless-stopped
+    networks: [inference-net]
     ports:
-      - "8091:8091"
+      # Loopback only: LiteLLM arrives as gemma-4-e4b:8091 over inference-net.
+      - "127.0.0.1:8091:8091"
+      - "[::1]:8091:8091"
     environment:
       - CUDA_VISIBLE_DEVICES=${GEMMA_GPU:-0}
     volumes:
@@ -90,14 +155,15 @@ services:
       start_period: 90s
 
   nomic-embed:
-    <<: *gpu0
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    image: ghcr.io/ggml-org/llama.cpp:server
     container_name: nomic-embed
     restart: unless-stopped
+    networks: [inference-net]
     ports:
-      - "8092:8092"
-    environment:
-      - CUDA_VISIBLE_DEVICES=${NOMIC_GPU:-0}
+      # Loopback only: LiteLLM (embed-model) and llama-swap's nomic peer arrive
+      # as nomic-embed:8092 over inference-net.
+      - "127.0.0.1:8092:8092"
+      - "[::1]:8092:8092"
     volumes:
       - ${NOMIC_MODELS_DIR:-C:/Users/guill/models/nomic-embed-text-v2-moe-GGUF}:/models:ro
     # nomic-embed-text v2 MoE (multilingual: French questions find English memories), Q8_0 from
@@ -117,7 +183,7 @@ services:
       - --pooling
       - mean
       - -ngl
-      - "99"
+      - "0"
       - -c
       - "1024"                                    # 2 slots x 512 tokens (the model's trained length)
       - -np

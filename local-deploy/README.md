@@ -7,15 +7,21 @@ upstream.
 
 | Part | Files | Runs as |
 |---|---|---|
-| Docker stack (GPU 0): `llama-swap` :9292, `gemma-4-e4b` :8091, `nomic-embed` :8092 | `docker-compose.yml`, `.env`, `config.yaml` | Compose project `llama-swap` in Docker Desktop |
-| Windows llama-swap that starts/stops Strata, or DeepSeek-V4.1-Flash / GLM-5.3-Flash via Project Maya (`project-maya\maya-ds4-1gpu.json`, `maya-glm-1gpu.json`), one at a time (GPU 1) | `windows\llama-swap.exe` (v275), `windows\config.yaml`, `windows\start-llama-swap.ps1` | Task Scheduler task "llama-swap (Strata)", 127.0.0.1:9393 |
+| Docker stack (GPU 0: `llama-swap`, `gemma-4-e4b`, `qwen35-9b`; CPU: `nomic-embed` :8092) | `docker-compose.yml`, `.env`, `config.yaml` | Compose project `llama-swap` in Docker Desktop |
+| Windows llama-swap routes Strata, DeepSeek-V4.1-Flash via Project Maya, and Gemma 4 26B; one GPU 1 model at a time | `windows\llama-swap.exe` (v275), `windows\config.yaml`, `windows\start-llama-swap.ps1` | Task Scheduler task "llama-swap (Strata)", 127.0.0.1:9393 |
+
+Qwen3.5-9B runs in its own always-on Docker service (`qwen35-9b`) and is
+registered as a peer in the Docker llama-swap router. It uses a 16K context
+and Q4 KV cache to reduce GPU memory use.
+Nomic embeddings now run CPU-only to leave more VRAM available for chat models;
+embedding requests may take longer.
 
 ## Redeploy
 
 ```powershell
 cd D:\Github\inferenceEngine\llama-swap\local-deploy
 
-# Docker stack: pull newer images and (re)create the three containers
+# Docker stack: pull newer images and (re)create the four containers
 docker compose pull
 docker compose up -d
 
@@ -24,7 +30,18 @@ docker compose up -d
 Stop-ScheduledTask 'llama-swap (Strata)'; Start-ScheduledTask 'llama-swap (Strata)'
 ```
 
-`config.yaml` (both of them) reloads on save; no restart needed.
+Both config files watch for ordinary model and routing changes and reload on
+save. Compose service changes apply with `docker compose up -d`.
+
+Strata models are available through the Docker router at `http://127.0.0.1:9292/v1` as
+`strata/qwen3.8-flash-next-iq3_s` and `strata/qwen3.8-flash-next-coder-iq1_m`.
+The Windows router loads one GPU 1 model at a time. Stop any independently started
+Strata server before using these models through llama-swap.
+
+If `docker compose up -d` fails with "network inference-net not found", the
+external network is gone (it happened once on this machine, cause unknown —
+external networks are not created by `up` and not removed by `down`). Recreate
+it: `docker network create inference-net`.
 
 ## From scratch (new machine or deleted containers/task)
 

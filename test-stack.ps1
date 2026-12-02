@@ -1,8 +1,8 @@
 # End-to-end test of the local model stack: llama-swap (Docker + Windows/Strata),
-# gemma-4-e4b, nomic-embed and LiteLLM. See TESTS-AGENT-INSTRUCTIONS.md for what each check means.
+# Qwen3.5, gemma-4-e4b, nomic-embed and LiteLLM. See TESTS-AGENT-INSTRUCTIONS.md.
 #
 #   .\test-stack.ps1            # everything (~5 min: loads each local model once)
-#   .\test-stack.ps1 -Quick     # skip the three hidden local models (~1-2 min)
+#   .\test-stack.ps1 -Quick     # skip the two hidden local models (~1-2 min)
 #   .\test-stack.ps1 -SkipStrataCycle   # don't stop/restart Strata (keeps it loaded)
 #
 # Exit code 0 = all checks passed, 1 = at least one failed.
@@ -12,8 +12,17 @@ $ErrorActionPreference = 'Stop'
 $Swap    = 'http://127.0.0.1:9292'      # Docker llama-swap
 $WinSwap = 'http://127.0.0.1:9393'      # Windows llama-swap (Strata)
 $Lite    = 'http://127.0.0.1:4000'      # LiteLLM
-$LocalModels = @('qwen3.5-9b', 'gemma-4-12b', 'qwen2.5-coder-14b')
+$LocalModels = @('gemma-4-12b', 'qwen2.5-coder-14b')
 $StrataModel = 'qwen3.8-flash-next-iq3_s'
+# Full peer catalog exposed by the Docker router.
+$PeerModels = @(
+    'nomic/nomic-embed-text-v2-moe',
+    'qwen35/qwen3.5-9b',
+    'strata/qwen3.8-flash-next-coder-iq1_m',
+    "strata/$StrataModel",
+    'strata/deepseek-v4.1-flash-maya',
+    'strata/gemma-4-26b-a4b'
+)
 
 $results = New-Object System.Collections.ArrayList
 function Add-Result([string]$area, [string]$check, [bool]$ok, [string]$detail) {
@@ -45,7 +54,7 @@ function Test-Step([string]$area, [string]$check, [scriptblock]$block) {
 # ---------------------------------------------------------------- preflight
 Write-Host "`n== Preflight" -ForegroundColor Cyan
 Test-Step 'preflight' 'containers' {
-    $want = 'llama-swap', 'gemma-4-e4b', 'nomic-embed', 'litellm-proxy', 'litellm-postgres', 'mem0-qdrant'
+    $want = 'llama-swap', 'gemma-4-e4b', 'nomic-embed', 'qwen35-9b', 'litellm-proxy', 'litellm-postgres', 'mem0-qdrant'
     $ps = docker ps --format '{{.Names}}|{{.Status}}'
     $bad = @()
     foreach ($n in $want) {
@@ -74,9 +83,14 @@ Test-Step 'preflight' 'Strata autostart gone' {
 Write-Host "`n== llama-swap (Docker, :9292)" -ForegroundColor Cyan
 Test-Step 'llama-swap' 'model list' {
     $ids = (Invoke-Json GET "$Swap/v1/models" $null 10).data.id | Sort-Object
-    $expected = @('nomic/nomic-embed-text-v1.5', "strata/$StrataModel")
+    $expected = $PeerModels
     $ok = (($ids -join ',') -eq (($expected | Sort-Object) -join ','))
     Add-Result 'llama-swap' 'lists only the peers' $ok ($ids -join ', ')
+}
+
+Test-Step 'llama-swap' 'Qwen3.5 peer' {
+    $r = Send-Chat $Swap 'qwen3.5-9b' 'Reply with only the word OK.' 10
+    Add-Result 'llama-swap' 'Qwen3.5 peer' ($r.Text -match 'OK') ("'{0}' in {1}s" -f $r.Text, $r.Seconds)
 }
 
 if (-not $Quick) {
@@ -105,7 +119,7 @@ if (-not $Quick) {
 }
 
 Test-Step 'llama-swap' 'nomic peer' {
-    $e = Invoke-Json POST "$Swap/v1/embeddings" @{ model = 'nomic-embed-text-v1.5'; input = @('search_query: a', 'search_document: b') } 60
+    $e = Invoke-Json POST "$Swap/v1/embeddings" @{ model = 'nomic/nomic-embed-text-v2-moe'; input = @('search_query: a', 'search_document: b') } 60
     Add-Result 'llama-swap' 'nomic peer embeddings' (($e.data.Count -eq 2) -and ($e.data[0].embedding.Count -eq 768)) "$($e.data.Count) vectors x $($e.data[0].embedding.Count) dims"
 }
 
